@@ -1,0 +1,8 @@
+# Local Python environment used by the editor.
+.venv/
+
+# Compiled files that Python creates by itself.
+__pycache__/
+
+# Zips for testing. Released zips are built by GitHub and stored in its releases.
+test_build/

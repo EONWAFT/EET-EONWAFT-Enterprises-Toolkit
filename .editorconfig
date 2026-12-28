@@ -1,0 +1,6 @@
+# Indentation rules that Zed and most other editors follow for this folder.
+root = true
+
+[*.py]
+indent_style = space
+indent_size = 4

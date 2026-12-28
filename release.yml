@@ -1,0 +1,54 @@
+# Publishes the toolkit as a GitHub release that Blender can update from.
+# To run it: GitHub > Actions > Release > Run workflow.
+# The version comes from source/blender_manifest.toml, so raise it there first.
+name: Release
+
+on:
+  workflow_dispatch: # Only runs when someone clicks the button.
+
+permissions:
+  contents: write # Lets this workflow create a tag and a release.
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the repository's files
+        uses: actions/checkout@v7
+
+      - name: Install Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13" # The version that the bpy package needs.
+
+      # Lines written to $GITHUB_ENV become variables in the steps below.
+      - name: Read the version from the manifest
+        run: |
+          VERSION=$(python -c 'import tomllib; print(tomllib.load(open("source/blender_manifest.toml", "rb"))["version"])')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "ZIP=EONWAFT_Enterprises_Toolkit_$VERSION.zip" >> "$GITHUB_ENV"
+
+      # bpy is Blender as a Python package. Only its extension tool is used, the
+      # same one that runs behind "blender --command extension".
+      - name: Get Blender's extension tool
+        run: |
+          pip install --no-deps bpy==5.3.1
+          PACKAGES=$(python -c 'import sysconfig; print(sysconfig.get_path("platlib"))')
+          TOOL=$(find "$PACKAGES/bpy" -path "*/bl_pkg/cli/blender_ext.py")
+          echo "TOOL=$TOOL" >> "$GITHUB_ENV"
+
+      # "build" stops here with an error if the manifest is not valid.
+      # "server-generate" lists every zip in the folder in index.json.
+      - name: Build the zip and the release list
+        run: |
+          mkdir dist
+          python "$TOOL" build --source-dir source --output-filepath "dist/$ZIP"
+          python "$TOOL" server-generate --repo-dir dist
+
+      # Fails if this version was already released.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "dist/$ZIP" dist/index.json \
+            --target "$GITHUB_SHA" --title "EET $VERSION" --generate-notes

@@ -1,0 +1,33 @@
+# Settings for the code checkers that Zed runs on this project.
+# Blender never reads this file, and it is not part of the add-on zip.
+
+# basedpyright checks names, imports and types.
+# Every setting: https://docs.basedpyright.com/latest/configuration/config-files/
+[tool.basedpyright]
+include = ["source"]
+pythonVersion = "3.13"  # The Python version inside Blender 5.3.
+typeCheckingMode = "standard"
+
+# Where to find the Blender API descriptions (fake-bpy-module).
+venvPath = "."
+venv = ".venv"
+
+# Checks that are wrong for normal Blender code:
+# "name: BoolProperty(...)" is Blender's way to declare a property.
+reportInvalidTypeForm = false
+# fake-bpy-module describes the API, but the real bpy exists only inside Blender.
+reportMissingModuleSource = false
+# execute() may return {'FINISHED'}, which the checker sees as too general.
+reportIncompatibleMethodOverride = false
+# The descriptions say self.layout can be None. It is always set inside draw().
+# This also hides useful None warnings, e.g. context.object with nothing selected.
+reportOptionalMemberAccess = false
+
+# Ruff finds common mistakes and formats code.
+[tool.ruff.lint.per-file-ignores]
+# An __init__.py often imports a name only so that other files can use it.
+"__init__.py" = ["F401"]
+
+[tool.ruff.format]
+# Keep Blender's habit of 'SINGLE_QUOTES' for identifiers and "double" for text.
+quote-style = "preserve"
