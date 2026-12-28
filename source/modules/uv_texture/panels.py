@@ -11,7 +11,7 @@ class EET_PT_uv_texture(EETSidebarPanel, bpy.types.Panel):
     bl_label = "UV/Texture"
     # Lower numbers are drawn first. This keeps the panel in place after its
     # module is disabled and enabled again.
-    bl_order = 1
+    bl_order = 2
 
     def draw(self, context):
         self.layout.operator(EET_OT_uv_texture_placeholder.bl_idname)

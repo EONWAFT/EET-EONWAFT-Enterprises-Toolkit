@@ -11,7 +11,7 @@ class EET_PT_export(EETSidebarPanel, bpy.types.Panel):
     bl_label = "Export"
     # Lower numbers are drawn first. This keeps the panel in place after its
     # module is disabled and enabled again.
-    bl_order = 2
+    bl_order = 3
 
     def draw(self, context):
         self.layout.operator(EET_OT_export_placeholder.bl_idname)
