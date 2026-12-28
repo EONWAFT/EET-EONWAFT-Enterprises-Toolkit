@@ -7,7 +7,7 @@ from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProp
 CONFLICT_CHOICES = (
     ('ASK', "Choose for Each", "Decide for each one in the import dialog"),
     ('SKIP', "Skip All", "Leave what is installed as it is"),
-    ('REINSTALL', "Reinstall All", "Replace extensions with the latest version, and plugins with a file from your plugin folders"),
+    ('REINSTALL', "Replace All", "Reinstall extensions and plugins, and change repositories to the settings in the backup"),
 )
 
 VERSION_CHOICES = (
@@ -44,10 +44,20 @@ class EET_PG_backup(bpy.types.PropertyGroup):
         description="Save the list of plugins that are not from extensions.blender.org, without their files or settings",
         default=True,
     )
+    include_remote_repositories: BoolProperty(
+        name="Online",
+        description="Save the online repositories that you added, without their access keys",
+        default=True,
+    )
+    include_local_repositories: BoolProperty(
+        name="Local",
+        description="Save the local repositories that you added. Only their settings, not the files in them",
+        default=True,
+    )
     plugin_folders: CollectionProperty(type=EET_PG_backup_folder)
     on_conflict: EnumProperty(
         name="Already Installed",
-        description="What the import dialog suggests for extensions and plugins that are already installed",
+        description="What the import dialog suggests for extensions, plugins and repositories that are already there",
         items=CONFLICT_CHOICES,
         default='ASK',
     )

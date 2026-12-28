@@ -9,12 +9,12 @@ from dataclasses import asdict, replace
 import bpy
 from bpy.props import CollectionProperty, EnumProperty, StringProperty
 
-from . import backup_file, importer, plugin_files
-from .installed import LEGACY, find_official_repository, find_plugin, list_installed
+from . import backup_file, importer, online_check, plugin_files, repositories
+from .installed import LEGACY, REMOTE, find_official_repository, find_plugin, list_installed
 from .jobs import Job
 from .operators import allow, get_plugin_folders, get_settings
+from .report import NOT_FOUND, ReportRow
 from .settings import CONFLICT_CHOICES, VERSION_CHOICES
-from .status import status
 
 # The choices in the dialog's dropdowns. Blender needs the texts to stay in memory
 # while a list is shown, so they are kept here.
@@ -39,7 +39,7 @@ class EET_PG_backup_row(bpy.types.PropertyGroup):
         name="Action",
         items=(
             ('SKIP', "Skip", "Leave the installed one as it is"),
-            ('REINSTALL', "Reinstall", "Replace an extension with the latest version, or a plugin with a file from your plugin folders"),
+            ('REINSTALL', "Replace", "Reinstall an extension or plugin, or change a repository to the settings in the backup"),
         ),
         default='SKIP',
     )
@@ -51,7 +51,7 @@ class EET_PG_backup_row(bpy.types.PropertyGroup):
 
 
 class EET_OT_backup_import(bpy.types.Operator):
-    """Install the extensions and plugins listed in a backup"""
+    """Restore the repositories in a backup and install its extensions and plugins"""
 
     bl_idname = "eet.backup_import"
     bl_label = "Import Backup"
@@ -63,6 +63,8 @@ class EET_OT_backup_import(bpy.types.Operator):
     # Rows for what is already installed, and for plugins with several versions.
     conflicts: CollectionProperty(type=EET_PG_backup_row, options={'SKIP_SAVE'})
     versions: CollectionProperty(type=EET_PG_backup_row, options={'SKIP_SAVE'})
+    # Rows for repositories that are already there, but with other settings.
+    repository_conflicts: CollectionProperty(type=EET_PG_backup_row, options={'SKIP_SAVE'})
 
     @classmethod
     def poll(cls, context):
@@ -72,6 +74,8 @@ class EET_OT_backup_import(bpy.types.Operator):
         problem = backup_file.folder_problem(settings.backup_folder)
         if not problem and importer.is_running():
             problem = "An import is already running"
+        if not problem and online_check.is_running():
+            problem = "Wait until the online versions are checked"
         return allow(cls, problem)
 
     def invoke(self, context, event):
@@ -87,8 +91,8 @@ class EET_OT_backup_import(bpy.types.Operator):
         _backup_choices[:] = [
             (
                 backup.path.name,
-                f"{backup.created.replace('T', ' ')}, Blender {backup.blender_version}",
-                f"Folder: {backup.path.name}",
+                f"{backup.path.name} ({backup.created[11:16]})",  # Hour and minute.
+                f"Made with Blender {backup.blender_version}",
             )
             for backup in backups
         ]
@@ -115,12 +119,15 @@ class EET_OT_backup_import(bpy.types.Operator):
         self._problem = ""
         self._extension_problem = ""
         self._jobs = {}  # {key: Job}, everything that could be installed.
+        self._rows = {}  # {key: ReportRow}, everything in the backup.
         self._new = []  # Texts for what will be installed.
         self._kept = []  # Installed plugins that can't be reinstalled.
         self._missing = []  # Plugins without a file.
         self._files_by_choice = {}  # {key: {choice identifier: PluginFile}}
         self.conflicts.clear()
         self.versions.clear()
+        self.repository_conflicts.clear()
+        self._plans = {}  # {name of a repository: Plan}
         _file_choices.clear()
 
         try:
@@ -128,37 +135,97 @@ class EET_OT_backup_import(bpy.types.Operator):
         except backup_file.BackupError as error:
             self._problem = str(error)
             return
-        if not contents.extensions and not contents.plugins:
-            self._problem = "This backup has no extensions or plugins"
+        if not contents.extensions and not contents.plugins and not contents.repositories:
+            self._problem = "This backup is empty"
             return
+        for entry in contents.repositories:
+            self._add_repository(entry)
         self._add_extensions(contents.extensions)
         for index, plugin in enumerate(contents.plugins):
             self._add_plugin(f"plugin {index}", plugin)
 
+    def _add_repository(self, entry):
+        plan = repositories.make_plan(entry)
+        self._plans[entry.name] = plan
+        if plan.differences:
+            text = f"Repository {entry.name}, different: {', '.join(plan.differences)}"
+            self._add_row(self.repository_conflicts, entry.name, text)
+
+    def _find_in_repository(self, plugin):
+        """Return the version that the plugin's repository has, or "".
+
+        For a remote repository, the version is only known after the import has
+        refreshed its list.
+        """
+        plan = self._plans.get(plugin.repository)
+        if plugin.source == REMOTE:
+            if plan or repositories.find_module(plugin.repository, REMOTE):
+                return "not checked"
+        elif plan and not plan.existing and plan.entry.enabled:
+            # A folder on this computer that already contains the plugin. Adding
+            # the repository is enough, there is nothing to copy.
+            return repositories.find_version_in_folder(plan.entry, plugin.id)
+        return ""
+
+    def _add_plugin_from_repository(self, key, plugin, available):
+        installed = find_plugin(plugin.id)
+        self._rows[key] = row = ReportRow(plugin.name, plugin.source, plugin.version, available)
+        if not installed:
+            self._jobs[key] = Job(**asdict(plugin), backup_version=plugin.version)
+            self._new.append(f"{plugin.name} (from {plugin.repository})")
+            return
+        row.note = f"already installed (version {installed.info.version}), skipped"
+        text = f"{plugin.name} {plugin.version} (installed: {installed.info.version})"
+        if plugin.source == REMOTE:
+            self._jobs[key] = Job(**asdict(plugin), backup_version=plugin.version)
+            self._add_row(self.conflicts, key, text)
+        else:
+            self._kept.append(f"{plugin.name} {installed.info.version}")
+            row.installed = row.was_present = True
+
     def _add_extensions(self, extensions):
         if not extensions:
             return
+        for extension in extensions:
+            row = ReportRow(extension.name, extension.source, extension.version, "not checked")
+            self._rows[f"extension {extension.id}"] = row
+        repository = find_official_repository()
+        copies = list_installed(repository) if repository else []
+        installed = {copy.info.id: copy.info for copy in copies}
+
         self._extension_problem = importer.why_not_ready()
         if self._extension_problem:
             self._left_out = len(extensions)
+            for extension in extensions:
+                row = self._rows[f"extension {extension.id}"]
+                row.installed = row.was_present = extension.id in installed
+                row.note = f"left out: {self._extension_problem}"
             return
-        copies = list_installed(find_official_repository())
-        installed = {copy.info.id: copy.info for copy in copies}
         for extension in extensions:
             key = f"extension {extension.id}"
-            self._jobs[key] = Job(**asdict(extension))
+            self._jobs[key] = Job(**asdict(extension), backup_version=extension.version)
             if extension.id in installed:
+                self._rows[key].note = f"already installed (version {installed[extension.id].version}), skipped"
                 self._add_row(self.conflicts, key, f"{extension.name} ({installed[extension.id].version})")
             else:
                 self._new.append(extension.name)
 
     def _add_plugin(self, key, plugin):
+        available = self._find_in_repository(plugin)
+        if available:
+            self._add_plugin_from_repository(key, plugin, available)
+            return
+
         match = plugin_files.match(plugin, self._files)
         installed = find_plugin(plugin.id)
         text = f"{plugin.name} {plugin.version}"
 
+        available = plugin_files.find_newest_version(match) or NOT_FOUND
+        row = ReportRow(plugin.name, plugin.source, plugin.version, available)
+        self._rows[key] = row
         others = match.others
         if installed:
+            row.note = f"already installed (version {installed.info.version}), skipped"
             text += f" (installed: {installed.info.version})"
             # Only files that replace the installed plugin and are an upgrade. A
             # file with another id or style would be installed next to it.
@@ -174,14 +241,22 @@ class EET_OT_backup_import(bpy.types.Operator):
         if not match.exact and not others:
             if installed:
                 self._kept.append(f"{plugin.name} {installed.info.version}")
-            elif match.only_unsupported:
-                self._missing.append(f"{text}: the file is not for this Blender version or system")
-            else:
-                self._missing.append(f"{text}: no file found")
+                row.installed = True
+                row.was_present = True
+                return
+            row.installed = False
+            row.note = "no file found in the plugin folders"
+            if match.only_unsupported:
+                row.note = "the file is not for this Blender version or system"
+            self._missing.append(f"{text}: {row.note}")
             return
 
         # Without an exact match, _choose_file() decides if this one is installed.
-        self._jobs[key] = Job(**asdict(plugin), file=str(match.exact.path) if match.exact else "")
+        self._jobs[key] = Job(
+            **asdict(plugin),
+            backup_version=plugin.version,
+            file=str(match.exact.path) if match.exact else "",
+        )
         if others:
             self._add_file_choices(key, plugin, match.exact, others)
         if installed:
@@ -243,6 +318,7 @@ class EET_OT_backup_import(bpy.types.Operator):
             box = layout.box()
             box.label(text=f"{self._left_out} extensions from extensions.blender.org are left out:", icon='ERROR')
             box.label(text=self._extension_problem)
+        self._draw_repositories()
         self._draw_texts("To install", self._new, 'IMPORT')
         self._draw_versions()
         self._draw_conflicts()
@@ -261,6 +337,21 @@ class EET_OT_backup_import(bpy.types.Operator):
         grid = box.grid_flow(columns=columns, even_columns=True)
         for text in texts:
             grid.label(text=text)
+
+    def _draw_repositories(self):
+        plans = self._plans.values()
+        self._draw_texts(
+            "Repositories to add",
+            [plan.entry.name for plan in plans if not plan.existing],
+            'IMPORT',
+        )
+        self._draw_texts(
+            "Repositories that are already there with the same settings, skipped",
+            [plan.entry.name for plan in plans if plan.existing and not plan.differences],
+            'INFO',
+        )
+        if any(plan.entry.needs_access_key for plan in plans if not plan.existing):
+            self.layout.label(text="Access keys are not in the backup. The import asks for them.", icon='INFO')
 
     def _draw_versions(self):
         """Plugins for which there are other versions, and which one to install."""
@@ -286,11 +377,17 @@ class EET_OT_backup_import(bpy.types.Operator):
                 row.label(text=label)
 
     def _draw_conflicts(self):
-        if not self.conflicts:
+        count = len(self.conflicts) + len(self.repository_conflicts)
+        if not count:
             return
         box = self.layout.box()
-        box.label(text=f"Already installed: {len(self.conflicts)}", icon='INFO')
+        box.label(text=f"Already in this Blender: {count}", icon='INFO')
         box.row().prop(self, "on_conflict", expand=True)
+        for item in self.repository_conflicts:
+            row = box.row()
+            row.label(text=item.name)
+            if self.on_conflict == 'ASK':
+                row.prop(item, "action", text="")
         for item in self.conflicts:
             row = box.row()
             text = item.name
@@ -314,7 +411,9 @@ class EET_OT_backup_import(bpy.types.Operator):
         jobs = dict(self._jobs)  # A copy. The rows remove or change entries.
         for row in self.conflicts:
             if self._choose_action(row) == 'SKIP':
-                del jobs[row.key]
+                del jobs[row.key]  # The note in the report already says why.
+                self._rows[row.key].installed = True
+                self._rows[row.key].was_present = True
             else:
                 jobs[row.key] = replace(jobs[row.key], replace=True)
         for row in (*self.conflicts, *self.versions):
@@ -322,7 +421,12 @@ class EET_OT_backup_import(bpy.types.Operator):
                 continue
             choice = self._choose_file(row.key, row.file)
             if choice == 'SKIP':
+                is_installed = jobs[row.key].replace
                 del jobs[row.key]
+                self._rows[row.key].installed = is_installed
+                self._rows[row.key].was_present = is_installed
+                if not is_installed:
+                    self._rows[row.key].note = "only other versions were found, and none was chosen"
             elif choice != 'BACKUP':
                 file = self._files_by_choice[row.key][choice]
                 # Another version can have another id and style, so take those from
@@ -336,12 +440,13 @@ class EET_OT_backup_import(bpy.types.Operator):
                     file=str(file.path),
                 )
 
-        skipped = len(self._jobs) - len(jobs) + len(self._kept)
-        problems = list(self._missing)
-        if self._extension_problem:
-            problems.append(f"{self._left_out} extensions: {self._extension_problem}")
-        if jobs:
-            importer.start(list(jobs.values()), skipped, problems)
-        else:
-            status.show("Nothing to install", [f"Skipped: {skipped}", *problems])
+        for row in self.repository_conflicts:
+            self._plans[row.key].replace = self._choose_action(row) == 'REINSTALL'
+
+        # A note about what was already installed is only for what is skipped.
+        for key in jobs:
+            self._rows[key].note = ""
+        # Also without jobs, for the report and the log.
+        folder = get_settings().backup_folder
+        importer.start(jobs, self._rows, self.backup_name, folder, list(self._plans.values()))
         return {'FINISHED'}

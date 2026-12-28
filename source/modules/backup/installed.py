@@ -20,6 +20,19 @@ from ...common.constants import MANIFEST_ID, MANIFEST_NAME, SHORT_NAME
 
 OFFICIAL_HOST = "extensions.blender.org"
 
+# Where an extension or plugin came from. Written to backups.
+OFFICIAL = "official"
+FOLDER = "local folder"  # Installed by hand, from a file.
+REMOTE = "remote repository"
+LOCAL = "local repository"
+
+SOURCE_LABELS = {
+    OFFICIAL: "Blender Extensions",
+    FOLDER: "3rd party (Local Folder)",
+    REMOTE: "3rd party (Remote Repository)",
+    LOCAL: "3rd party (Local Repository)",
+}
+
 # The type of legacy add-ons in backups. Extensions use the type in their manifest.
 LEGACY = "legacy add-on"
 
@@ -33,6 +46,8 @@ class Extension:
     version: str
     type: str  # "add-on", "theme", "asset-library" or LEGACY.
     enabled: bool
+    source: str = FOLDER
+    repository: str = ""  # Name of the repository, for the reader of the file.
 
 
 @dataclass(frozen=True)
@@ -76,6 +91,15 @@ def find_local_repository():
     return None
 
 
+def _find_source(repository):
+    if repository == find_official_repository():
+        return OFFICIAL
+    if repository.use_remote_url:
+        return REMOTE
+    # Blender's own "User Default" repository, where files are installed by hand.
+    return FOLDER if repository.module == "user_default" else LOCAL
+
+
 # --- Installed extensions and add-ons ---------------------------------------
 
 
@@ -96,6 +120,7 @@ def _is_enabled(repository, extension_id, extension_type):
 def list_installed(repository):
     """Return an InstalledCopy for everything installed in the repository."""
     copies = []
+    source = _find_source(repository)
     # Each installed extension is a folder that contains a manifest.
     for path in Path(repository.directory).glob(f"*/{MANIFEST_NAME}"):
         try:
@@ -106,6 +131,8 @@ def list_installed(repository):
                 version=manifest["version"],
                 type=manifest["type"],
                 enabled=_is_enabled(repository, manifest["id"], manifest["type"]),
+                source=source,
+                repository=OFFICIAL_HOST if source == OFFICIAL else repository.name,
             )
         except (OSError, KeyError, ValueError) as error:
             print(f"{SHORT_NAME}: skipped {path}: {error}")

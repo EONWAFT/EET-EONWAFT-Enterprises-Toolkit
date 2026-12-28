@@ -8,6 +8,8 @@ the repository offers.
 import json
 from pathlib import Path
 
+import bpy
+
 
 def run_operator(operator, *context, **arguments):
     """Run a Blender operator and return its error message, or "".
@@ -23,6 +25,19 @@ def run_operator(operator, *context, **arguments):
     except RuntimeError as error:  # Raised when the operator reports an error.
         return str(error).strip().removeprefix("Error: ")
     return ""
+
+
+def start_sync(repository):
+    """Ask Blender to download a repository's list, without waiting for it.
+
+    Returns the error message, or "" if the download started.
+    """
+    # A timer has no window of its own, and this operator needs one.
+    window = bpy.context.window_manager.windows[0]
+    with bpy.context.temp_override(window=window):
+        # 'INVOKE_DEFAULT' makes it run in the background. Without it, Blender
+        # would freeze until the download is done.
+        return run_operator(bpy.ops.extensions.repo_sync, 'INVOKE_DEFAULT', repo_directory=repository.directory)
 
 
 def _index_path(repository):

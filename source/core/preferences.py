@@ -12,13 +12,16 @@ from .update_ui import draw_update_status
 
 
 def _on_module_toggled(self, context):
-    """Blender calls this each time a module tickbox changes."""
+    """Blender calls this each time a module is enabled or disabled."""
     module_manager.sync_modules()
 
 
 def _on_update_source_changed(self, context):
     """Check again when the update method or folder changes."""
     updater.schedule_check()
+
+
+_EXPAND_TIP = "Show or hide the settings of this module"
 
 
 class EET_AddonPreferences(bpy.types.AddonPreferences):
@@ -77,14 +80,16 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
     # The custom order, as MODULE_IDs separated by commas. See module_list.py.
     module_order: StringProperty(options={'HIDDEN'})
 
-    # Two properties per module: "enable_<MODULE_ID>" is the tickbox and
-    # "<MODULE_ID>" holds the module's own settings.
+    # Three properties per module: "enable_<MODULE_ID>" is the Enabled button,
+    # "expand_<MODULE_ID>" is the arrow that shows or hides the module's section,
+    # and "<MODULE_ID>" holds the module's own settings.
     enable_utilities: BoolProperty(
         name=utilities.LABEL,
         description="Enable the Utilities module",
         default=True,
         update=_on_module_toggled,
     )
+    expand_utilities: BoolProperty(name=utilities.LABEL, description=_EXPAND_TIP)
     utilities: PointerProperty(type=utilities.SETTINGS_CLASS)
 
     enable_uv_texture: BoolProperty(
@@ -93,6 +98,7 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         default=True,
         update=_on_module_toggled,
     )
+    expand_uv_texture: BoolProperty(name=uv_texture.LABEL, description=_EXPAND_TIP)
     uv_texture: PointerProperty(type=uv_texture.SETTINGS_CLASS)
 
     enable_export: BoolProperty(
@@ -101,6 +107,7 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         default=True,
         update=_on_module_toggled,
     )
+    expand_export: BoolProperty(name=export.LABEL, description=_EXPAND_TIP)
     export: PointerProperty(type=export.SETTINGS_CLASS)
 
     enable_backup: BoolProperty(
@@ -109,6 +116,7 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         default=True,
         update=_on_module_toggled,
     )
+    expand_backup: BoolProperty(name=backup.LABEL, description=_EXPAND_TIP)
     backup: PointerProperty(type=backup.SETTINGS_CLASS)
 
     def draw(self, context):
@@ -185,19 +193,46 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
 
         for index, module in enumerate(modules):
             box = layout.box()
-            row = box.row()
-            # The property's name is the module label, so this draws both the
-            # tickbox and the module name.
-            row.prop(self, f"enable_{module.MODULE_ID}")
+            is_enabled = module_manager.is_enabled(module, self)
+            # The name goes to the left half, the buttons to the right edge.
+            header = box.split(factor=0.5)
+            self._draw_module_name(header, module, is_enabled)
+            buttons = header.row()
+            buttons.alignment = 'RIGHT'
             if self.module_sort == 'CUSTOM':
-                arrows = row.row(align=True)
+                arrows = buttons.row(align=True)
                 self._draw_arrow(arrows, module, 'UP', enabled=index > 0)
                 self._draw_arrow(arrows, module, 'DOWN', enabled=index < len(modules) - 1)
+            self._draw_enable_button(buttons, module, is_enabled)
 
             # A disabled module has no registered buttons, so there is nothing
             # to draw for it.
-            if module_manager.is_enabled(module, self):
+            if is_enabled and getattr(self, f"expand_{module.MODULE_ID}"):
                 module.draw_settings(box.column(), getattr(self, module.MODULE_ID))
+
+    def _draw_module_name(self, layout, module, is_enabled):
+        """Draw the name, with an arrow if there is a section to expand."""
+        row = layout.row()
+        row.alignment = 'LEFT'
+        if not is_enabled:
+            row.label(text=module.LABEL, icon='BLANK1')  # An empty icon as wide as the arrow.
+            return
+        name = f"expand_{module.MODULE_ID}"
+        icon = 'DOWNARROW_HLT' if getattr(self, name) else 'RIGHTARROW'
+        # emboss=False draws only the icon and text, so the name can be clicked too.
+        row.prop(self, name, icon=icon, emboss=False)
+
+    def _draw_enable_button(self, layout, module, is_enabled):
+        button = layout.row()
+        # A fixed width, so the button stays the same size when its text changes.
+        button.ui_units_x = 4.5
+        # toggle=1 draws a button that stays pressed instead of a tickbox.
+        button.prop(
+            self,
+            f"enable_{module.MODULE_ID}",
+            text="Enabled" if is_enabled else "Disabled",
+            toggle=1,
+        )
 
     def _draw_module_filter(self, layout):
         """Draw the filter and sort buttons on one line."""

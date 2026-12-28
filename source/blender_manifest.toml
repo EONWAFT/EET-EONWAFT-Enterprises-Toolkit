@@ -4,7 +4,7 @@ schema_version = "1.0.0"  # Version of the manifest file format, not of the tool
 
 id = "eet_eonwaft_enterprises_toolkit"
 name = "EET - EONWAFT Enterprises Toolkit"
-version = "0.0.9"  # The only place the toolkit version is written.
+version = "0.0.12"  # The only place the toolkit version is written.
 tagline = "Modular toolkit for 3D artists"
 maintainer = "EONWAFT Enterprises"
 type = "add-on"

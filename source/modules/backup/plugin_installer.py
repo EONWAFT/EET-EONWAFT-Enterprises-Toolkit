@@ -8,7 +8,7 @@ import addon_utils
 import bpy
 
 from ...common.extensions import modified_time, run_operator
-from .installed import LEGACY, find_local_repository, find_plugin
+from .installed import LEGACY, LOCAL, find_local_repository, find_plugin
 
 
 def install(job):
@@ -53,6 +53,8 @@ def _install_extension(job, old):
     # Replace a plugin where it is, so that it doesn't get a second copy.
     if old:
         repository = old.repository
+    elif job.source == LOCAL and job.module:
+        repository = job.module  # Back into the local repository that it was in.
     else:
         local = find_local_repository()
         if local is None:

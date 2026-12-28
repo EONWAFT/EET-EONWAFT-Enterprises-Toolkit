@@ -5,8 +5,9 @@ This module has no panel in the 3D Viewport: everything is in this section.
 
 import bpy
 
-from . import backup_file, importer
+from . import backup_file, importer, table
 from .import_dialog import EET_OT_backup_import
+from .key_dialog import EET_OT_backup_answer_key, EET_OT_backup_enter_key
 from .operators import (
     EET_OT_backup_add_folder,
     EET_OT_backup_continue,
@@ -58,7 +59,16 @@ def _draw_unfinished(layout):
     if not jobs or importer.is_running():
         return
     box = layout.box()
-    box.label(text=f"An import was interrupted, {len(jobs)} left to install", icon='ERROR')
+    # dict.fromkeys() drops the duplicates and keeps the order.
+    reasons = dict.fromkeys(job.waiting_for for job in jobs if job.waiting_for)
+    if reasons:
+        box.label(text=f"{len(jobs)} plugins are not installed yet", icon='ERROR')
+        for reason in reasons:
+            box.label(text=reason)
+        # Blender's own operator: opens the page with the Repositories menu.
+        box.operator("screen.userpref_show", text="Open Extensions Page", icon='PREFERENCES').section = 'EXTENSIONS'
+    else:
+        box.label(text=f"An import was interrupted, {len(jobs)} left to install", icon='ERROR')
     row = box.row()
     row.operator(EET_OT_backup_resume.bl_idname, icon='PLAY')
     row.operator(EET_OT_backup_discard.bl_idname, icon='X')
@@ -76,12 +86,39 @@ def _draw_status(layout):
         idname = EET_OT_backup_continue.bl_idname
         row.operator(idname, icon='PLAY').use_pauses = True
         row.operator(idname, text="Continue Without Pauses", icon='FF').use_pauses = False
+    if importer.get_key_request():
+        # The same choices as the popup, in case it is behind another window.
+        row = box.row()
+        row.operator(EET_OT_backup_enter_key.bl_idname, icon='LOCKED')
+        idname = EET_OT_backup_answer_key.bl_idname
+        row.operator(idname, text="Later").answer = 'LATER'
+        row.operator(idname, text="Skip All for Now").answer = 'SKIP_ALL'
+    if status.report:
+        _draw_report(box, status.report)
+
+
+def _draw_report(layout, report):
+    column = layout.column(align=True)
+    for line in report.get_summary():
+        column.label(text=line)
+    if report.log_path:
+        row = layout.row()
+        row.alignment = 'LEFT'
+        # Blender's own operator: opens a file with the program that Windows,
+        # macOS or Linux uses for it.
+        row.operator("wm.path_open", text="See Log", icon='TEXT').filepath = str(report.log_path)
+    table.draw(layout, report)
 
 
 def _draw_elements(layout, settings):
     layout.label(text="Elements to Back Up")
     layout.prop(settings, "include_extensions")
     layout.prop(settings, "include_plugins")
+    row = layout.row()
+    row.alignment = 'LEFT'
+    row.label(text="Repositories:")
+    row.prop(settings, "include_remote_repositories")
+    row.prop(settings, "include_local_repositories")
 
     # Placeholders. They are labels that look like empty tickboxes, not settings,
     # so they can't be ticked and nothing is saved for them. To build one, give it
@@ -90,9 +127,6 @@ def _draw_elements(layout, settings):
     layout.label(text="Not available yet, these are not backed up:", icon='INFO')
     planned = layout.column(align=True)
     planned.enabled = False  # Drawn in grey.
-    planned.label(text="Repositories")
-    _draw_planned(planned, "Online", indent=True)
-    _draw_planned(planned, "Local", indent=True)
     for name in ("Blender Preferences", "Hotkeys", "Startup File", "Theme"):
         _draw_planned(planned, name)
 
@@ -107,8 +141,5 @@ def _draw_plugin_folders(layout, settings):
     layout.operator(EET_OT_backup_add_folder.bl_idname, icon='ADD')
 
 
-def _draw_planned(layout, name, indent=False):
-    row = layout.row()
-    if indent:
-        row.separator(factor=2.0)
-    row.label(text=name, icon='CHECKBOX_DEHLT')
+def _draw_planned(layout, name):
+    layout.label(text=name, icon='CHECKBOX_DEHLT')

@@ -14,7 +14,7 @@ from pathlib import Path
 import bpy
 
 from ..common.constants import SHORT_NAME, VERSION
-from ..common.extensions import index_time
+from ..common.extensions import index_time, start_sync
 from ..common.prefs import get_preferences
 from ..common.ui import redraw
 from ..common.versions import parse_version
@@ -109,21 +109,10 @@ def _check_online():
         timeout = bpy.context.preferences.system.network_timeout
         _download.gives_up_at = time.monotonic() + timeout + 5
         if not just_added:  # Adding it already made Blender start the download.
-            _start_download(entry)
+            problem = start_sync(entry)
+            if problem:
+                print(f"{SHORT_NAME}: {problem}")
         bpy.app.timers.register(_wait_for_download, first_interval=0.5, persistent=True)
-
-
-def _start_download(entry):
-    """Ask Blender to download the release list, without waiting for it."""
-    # A timer has no window of its own, and this operator needs one.
-    window = bpy.context.window_manager.windows[0]
-    try:
-        with bpy.context.temp_override(window=window):
-            # 'INVOKE_DEFAULT' makes it run in the background. Without it,
-            # Blender would freeze until the download is done.
-            bpy.ops.extensions.repo_sync('INVOKE_DEFAULT', repo_directory=entry.directory)
-    except RuntimeError as error:
-        print(f"{SHORT_NAME}: {error}")
 
 
 def _wait_for_download():

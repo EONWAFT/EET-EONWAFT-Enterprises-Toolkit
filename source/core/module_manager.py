@@ -1,4 +1,4 @@
-"""Turns modules on and off to match the tickboxes in the preferences."""
+"""Turns modules on and off to match the Enabled buttons in the preferences."""
 
 from ..common.prefs import get_preferences
 from ..modules import MODULES
@@ -8,7 +8,7 @@ _active_modules = []
 
 
 def is_enabled(module, preferences):
-    """Read the module's tickbox, e.g. preferences.enable_utilities."""
+    """Read the module's Enabled button, e.g. preferences.enable_utilities."""
     return getattr(preferences, f"enable_{module.MODULE_ID}")
 
 
@@ -17,7 +17,7 @@ def sync_modules():
     preferences = get_preferences()
 
     for module in MODULES:
-        # With no stored preferences, fall back to the tickbox default: enabled.
+        # With no stored preferences, fall back to the default: enabled.
         wanted = preferences is None or is_enabled(module, preferences)
         active = module in _active_modules
 

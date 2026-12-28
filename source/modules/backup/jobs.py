@@ -11,6 +11,7 @@ from pathlib import Path
 import bpy
 
 from ...common.constants import ADDON_ID, SHORT_NAME
+from .installed import FOLDER
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,12 @@ class Job:
     version: str
     type: str
     enabled: bool  # Turn it on after installing.
-    file: str = ""  # The plugin's file. Empty means: from extensions.blender.org.
+    source: str = FOLDER
+    repository: str = ""
+    backup_version: str = ""  # Differs from version if the user chose another one.
+    file: str = ""  # The plugin's file. Empty means: from its repository.
+    module: str = ""  # Module name of its repository, filled in when the import runs.
+    waiting_for: str = ""  # What the user has to do before it can be installed.
     replace: bool = False  # The user chose to reinstall it.
     started: bool = False  # Blender was closed while this one was being installed.
 

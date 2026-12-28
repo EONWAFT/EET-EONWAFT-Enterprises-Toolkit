@@ -199,6 +199,15 @@ def match(plugin, files):
     return Match(exact, list(others.values()), only_unsupported=bool(related) and not supported)
 
 
+def find_newest_version(match):
+    """Return the newest version among the files for a plugin, "" if there are none."""
+    newest = ""
+    for file in [match.exact, *match.others]:
+        if file and (not newest or is_newer(file.info.version, newest)):
+            newest = file.info.version
+    return newest
+
+
 def is_newer(version, other):
     """True if "version" is a higher version number than "other"."""
     return _version_key(version) > _version_key(other)

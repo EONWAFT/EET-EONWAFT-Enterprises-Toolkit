@@ -4,8 +4,17 @@ import bpy
 from bpy.props import BoolProperty, IntProperty, StringProperty
 
 from ...common.prefs import get_preferences
-from . import backup_file, importer, plugin_files
-from .installed import find_official_repository, list_installed, list_plugins
+from . import backup_file, importer, logs, online_check, plugin_files, repositories
+from .installed import (
+    FOLDER,
+    LOCAL,
+    OFFICIAL,
+    REMOTE,
+    find_official_repository,
+    list_installed,
+    list_plugins,
+)
+from .report import NOT_FOUND, Report, ReportRow
 from .status import status
 
 
@@ -40,7 +49,12 @@ class EET_OT_backup_export(bpy.types.Operator):
         if settings is None:
             return False
         problem = backup_file.folder_problem(settings.backup_folder)
-        if not problem and not (settings.include_extensions or settings.include_plugins):
+        if not problem and not (
+            settings.include_extensions
+            or settings.include_plugins
+            or settings.include_remote_repositories
+            or settings.include_local_repositories
+        ):
             problem = "Tick at least one element to back up"
         if not problem and importer.is_running():
             problem = "Wait until the import is finished"
@@ -51,47 +65,83 @@ class EET_OT_backup_export(bpy.types.Operator):
         extensions = plugins = None  # None leaves a part out of the backup.
         if settings.include_extensions:
             repository = find_official_repository()
-            copies = list_installed(repository) if repository else []
-            extensions = [copy.info for copy in copies]
+            extensions = list_installed(repository) if repository else []
         if settings.include_plugins:
-            plugins = [copy.info for copy in list_plugins()]
-        if not extensions and not plugins:
-            self.report({'ERROR'}, "None of the ticked elements are installed, so there is nothing to back up")
+            plugins = list_plugins()
+        entries = [
+            entry for entry in map(repositories.make_entry, repositories.list_custom())
+            if (settings.include_remote_repositories and entry.source == REMOTE)
+            or (settings.include_local_repositories and entry.source == LOCAL)
+        ]
+        if not extensions and not plugins and not entries:
+            self.report({'ERROR'}, "Blender has none of the ticked elements, so there is nothing to back up")
             return {'CANCELLED'}
 
         try:
-            path = backup_file.write(settings.backup_folder, extensions, plugins)
+            path = backup_file.write(
+                settings.backup_folder,
+                None if extensions is None else [copy.info for copy in extensions],
+                None if plugins is None else [copy.info for copy in plugins],
+                entries or None,
+            )
         except OSError as error:
             self.report({'ERROR'}, f"Could not save the backup: {error.strerror}")
             return {'CANCELLED'}
-
-        lines = [f"Folder: {path.name}"]
-        if extensions is not None:
-            lines.append(f"Extensions: {len(extensions)}")
-        if plugins is not None:
-            lines += self._describe_plugins(plugins, get_plugin_folders(settings))
-        status.show("Backup saved", lines, icon='CHECKMARK')
+        self._show_report(path, extensions or [], plugins or [], entries, settings)
         return {'FINISHED'}
 
-    def _describe_plugins(self, plugins, folders):
-        """Say which plugins have a file now, while the user can still find it."""
-        files = plugin_files.find_files(folders)
-        missing = []
-        for plugin in plugins:
-            match = plugin_files.match(plugin, files)
-            if match.exact:
-                continue
-            line = f"    {plugin.name} {plugin.version}"
-            if match.others:
-                line += " (found: " + ", ".join(file.info.version for file in match.others) + ")"
-            elif match.only_unsupported:
-                line += " (found, but not for this Blender version or system)"
-            missing.append(line)
+    def _show_report(self, path, extensions, plugins, entries, settings):
+        """Fill in and show the report.
 
-        lines = [f"3rd party plugins: {len(plugins)}, with a matching file: {len(plugins) - len(missing)}"]
-        if missing:
-            lines += ["No file with the same version in your plugin folders:", *missing]
-        return lines
+        "extensions" and "plugins" contain InstalledCopy objects, and "entries"
+        contains RepositoryEntry objects.
+        """
+        report = Report(False, path.name, result="Finished", log_path=path / logs.EXPORT_LOG_NAME)
+        report.repositories = [repositories.make_row(entry) for entry in entries]
+        files = plugin_files.find_files(get_plugin_folders(settings))
+        without_file = 0
+        online = {}  # What to look up online, see online_check.py.
+
+        for copy in [*extensions, *plugins]:
+            extension = copy.info
+            row = ReportRow(extension.name, extension.source, extension.version)
+            report.rows.append(row)
+            if extension.source in {OFFICIAL, REMOTE}:
+                # setdefault() adds an empty dictionary the first time.
+                online.setdefault(copy.repository, {})[extension.id] = row
+            if extension.source == LOCAL:
+                row.available = extension.version  # It is installed in there.
+            if extension.source == OFFICIAL:
+                continue
+
+            # An import can get this one from its repository.
+            if extension.source == REMOTE and settings.include_remote_repositories:
+                continue
+
+            # The others come from the plugin folders, so say it now if there is no
+            # file, while the user can still find it.
+            match = plugin_files.match(extension, files)
+            if not match.exact:
+                without_file += 1
+                row.note = self._describe_missing(match)
+            if extension.source == FOLDER:
+                row.available = plugin_files.find_newest_version(match) or NOT_FOUND
+
+        lines = []
+        if without_file:
+            lines.append(f"{without_file} plugins have no file with the same version in your plugin folders.")
+        status.show("Backup saved", lines, icon='CHECKMARK')
+        if online:
+            online_check.start(online, on_change=lambda: status.update_report(report))
+        status.update_report(report)
+
+    def _describe_missing(self, match):
+        text = "no file with the same version in the plugin folders"
+        if match.others:
+            return f"{text}, found: " + ", ".join(file.info.version for file in match.others)
+        if match.only_unsupported:
+            return f"{text} for this Blender version or system"
+        return text
 
 
 class EET_OT_backup_add_folder(bpy.types.Operator):
@@ -164,7 +214,7 @@ class EET_OT_backup_resume(bpy.types.Operator):
     bl_options = {'INTERNAL'}
 
     def execute(self, context):
-        importer.start(importer.get_unfinished())
+        importer.resume(get_settings().backup_folder)
         return {'FINISHED'}
 
 

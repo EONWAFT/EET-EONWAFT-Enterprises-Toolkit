@@ -12,7 +12,7 @@ Every module folder provides, in its __init__.py:
     unregister      removes them again
 
 To add a module: create its folder, add it to the import and to MODULES below,
-then add its two properties in core/preferences.py.
+then add its three properties in core/preferences.py.
 """
 
 from . import backup, export, utilities, uv_texture
