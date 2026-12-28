@@ -2,9 +2,9 @@
 # Docs: https://docs.blender.org/manual/en/dev/advanced/extensions/getting_started.html
 schema_version = "1.0.0"  # Version of the manifest file format, not of the toolkit.
 
-id = "eonwaft_enterprises_toolkit"
-name = "EONWAFT Enterprises Toolkit"
-version = "0.0.4"  # The only place the toolkit version is written.
+id = "eet_eonwaft_enterprises_toolkit"
+name = "EET - EONWAFT Enterprises Toolkit"
+version = "0.0.5"  # The only place the toolkit version is written.
 tagline = "Modular toolkit for 3D artists"
 maintainer = "EONWAFT Enterprises"
 type = "add-on"

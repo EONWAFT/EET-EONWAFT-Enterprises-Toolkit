@@ -5,7 +5,6 @@ import bpy
 from ..modules import MODULES
 from . import module_manager, updater
 from .operators import (
-    EET_OT_add_repository,
     EET_OT_check_updates,
     EET_OT_open_preferences,
     EET_OT_rollback,
@@ -22,7 +21,6 @@ _classes = (
     EET_AddonPreferences,
     EET_OT_open_preferences,
     EET_OT_check_updates,
-    EET_OT_add_repository,
     EET_OT_update,
     EET_OT_rollback,
     EET_PT_general,

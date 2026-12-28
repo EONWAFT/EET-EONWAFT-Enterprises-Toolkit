@@ -6,11 +6,11 @@ from pathlib import Path
 from .. import __package__ as _root_package
 
 # The add-on's full package name. Blender decides it at install time, for example
-# "bl_ext.user_default.eonwaft_enterprises_toolkit", so it is never typed by hand.
+# "bl_ext.user_default.eet_eonwaft_enterprises_toolkit", so it is never typed by hand.
 # str() tells the code checker that this is always text, never None.
 ADDON_ID = str(_root_package)
 
-ADDON_NAME = "EONWAFT Enterprises Toolkit"
+ADDON_NAME = "EET - EONWAFT Enterprises Toolkit"
 SHORT_NAME = "EET"
 
 REPOSITORY_URL = "https://github.com/EONWAFT/EET-EONWAFT-Enterprises-Toolkit"
@@ -35,5 +35,5 @@ with MANIFEST_PATH.open("rb") as _manifest_file:
 # code, even after an update has replaced the manifest on disk.
 VERSION = _manifest["version"]
 
-# The add-on's id without Blender's prefix: "eonwaft_enterprises_toolkit".
+# The add-on's id without Blender's prefix: "eet_eonwaft_enterprises_toolkit".
 MANIFEST_ID = _manifest["id"]

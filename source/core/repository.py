@@ -23,7 +23,10 @@ def find():
 
 
 def add():
-    """Add EET's entry, as Preferences > Extensions > Repositories > + would."""
+    """Add EET's entry, as Preferences > Extensions > Repositories > + would.
+
+    If online access is on, Blender also starts downloading the release list.
+    """
     bpy.ops.preferences.extension_repo_add(
         name=REPOSITORY_NAME,
         remote_url=REPOSITORY_INDEX_URL,

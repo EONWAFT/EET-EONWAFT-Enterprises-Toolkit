@@ -26,7 +26,7 @@ jobs:
         run: |
           VERSION=$(python -c 'import tomllib; print(tomllib.load(open("source/blender_manifest.toml", "rb"))["version"])')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "ZIP=EONWAFT_Enterprises_Toolkit_$VERSION.zip" >> "$GITHUB_ENV"
+          echo "ZIP=EET_EONWAFT_Enterprises_Toolkit_$VERSION.zip" >> "$GITHUB_ENV"
 
       # bpy is Blender as a Python package. Only its extension tool is used, the
       # same one that runs behind "blender --command extension".

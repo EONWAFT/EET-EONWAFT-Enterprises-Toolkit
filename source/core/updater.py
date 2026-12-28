@@ -88,24 +88,30 @@ def _check_folder(folder):
 
 def _check_online():
     entry = repository.find()
-    if entry is None:
-        state.problem = "Add the EET repository in Settings"
-    elif not entry.enabled:
+    just_added = entry is None
+    if just_added:
+        # Runs when the user picks Online Repository. find() goes by the web
+        # address, so an entry that is already there is not added twice.
+        repository.add()
+        entry = repository.find()
+
+    if not entry.enabled:
         state.problem = "The EET repository is disabled in Blender"
     elif not bpy.app.online_access:
         # The user's choice in Preferences > System. Add-ons must respect it.
         state.problem = "Online access is turned off in Blender"
     else:
         state.checked = False
-        _start_download(entry)
+        _download.old_index_time = repository.index_time(entry)
+        timeout = bpy.context.preferences.system.network_timeout
+        _download.gives_up_at = time.monotonic() + timeout + 5
+        if not just_added:  # Adding it already made Blender start the download.
+            _start_download(entry)
+        bpy.app.timers.register(_wait_for_download, first_interval=0.5, persistent=True)
 
 
 def _start_download(entry):
     """Ask Blender to download the release list, without waiting for it."""
-    _download.old_index_time = repository.index_time(entry)
-    timeout = bpy.context.preferences.system.network_timeout
-    _download.gives_up_at = time.monotonic() + timeout + 5
-
     # A timer has no window of its own, and this operator needs one.
     window = bpy.context.window_manager.windows[0]
     try:
@@ -115,8 +121,6 @@ def _start_download(entry):
             bpy.ops.extensions.repo_sync('INVOKE_DEFAULT', repo_directory=entry.directory)
     except RuntimeError as error:
         print(f"{SHORT_NAME}: {error}")
-
-    bpy.app.timers.register(_wait_for_download, first_interval=0.5, persistent=True)
 
 
 def _wait_for_download():

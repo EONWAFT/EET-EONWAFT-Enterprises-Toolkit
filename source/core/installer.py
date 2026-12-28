@@ -17,7 +17,7 @@ from ..common.prefs import get_preferences
 from . import repository
 from .builds import is_intact, read_installed_version
 
-# "bl_ext.user_default.eonwaft_enterprises_toolkit" -> "user_default", the
+# "bl_ext.user_default.eet_eonwaft_enterprises_toolkit" -> "user_default", the
 # extension repository that EET is installed in.
 INSTALLED_IN = ADDON_ID.split(".")[1]
 

@@ -5,12 +5,8 @@ from bpy.props import StringProperty
 
 from ..common.constants import ADDON_ID
 from ..common.prefs import get_preferences
-from . import repository, updater
-from .builds import parse_version
+from . import updater
 from .installer import schedule_install
-
-# The first version with an updater. Older ones have no UPDATE EET button.
-_FIRST_VERSION_WITH_UPDATER = (0, 0, 2)
 
 
 class EET_OT_open_preferences(bpy.types.Operator):
@@ -46,18 +42,6 @@ class EET_OT_check_updates(bpy.types.Operator):
         return {'FINISHED'}
 
 
-class EET_OT_add_repository(bpy.types.Operator):
-    """Add EET to Blender's extension repositories, so Blender can download its releases"""
-
-    bl_idname = "eet.add_repository"
-    bl_label = "Add EET Repository"
-
-    def execute(self, context):
-        repository.add()
-        updater.schedule_check()
-        return {'FINISHED'}
-
-
 class EET_OT_update(bpy.types.Operator):
     """Install the newer version of EET and switch to it"""
 
@@ -88,15 +72,11 @@ class EET_OT_rollback(bpy.types.Operator):
     def invoke(self, context, event):
         """Blender calls this on a click. It asks first, then runs execute()."""
         build = updater.state.rollback
-        message = f"EET {build.version} was made for Blender {build.blender_min} and up."
-        if parse_version(build.version) < _FIRST_VERSION_WITH_UPDATER:
-            message += " It has no updater: to come back, install a newer zip by hand."
-
         return context.window_manager.invoke_confirm(
             self,
             event,
             title=f"Roll back to EET {build.version}?",
-            message=message,
+            message=f"EET {build.version} was made for Blender {build.blender_min} and up.",
             confirm_text="Roll Back",
             icon='WARNING',
         )
