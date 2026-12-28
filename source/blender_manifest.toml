@@ -4,7 +4,7 @@ schema_version = "1.0.0"  # Version of the manifest file format, not of the tool
 
 id = "eet_eonwaft_enterprises_toolkit"
 name = "EET - EONWAFT Enterprises Toolkit"
-version = "0.0.5"  # The only place the toolkit version is written.
+version = "0.0.9"  # The only place the toolkit version is written.
 tagline = "Modular toolkit for 3D artists"
 maintainer = "EONWAFT Enterprises"
 type = "add-on"
@@ -18,5 +18,5 @@ copyright = ["2026 EONWAFT Enterprises"]
 # Shown to the user in Blender's preferences. Blender displays these texts, it
 # does not enforce them. Each value is one short sentence without a full stop.
 [permissions]
-files = "Read update zips from a folder the user chooses"
-network = "Check GitHub for new releases and download them"
+files = "Read update and plugin files, save and open setup backups"
+network = "Download EET releases and extensions from a backup"

@@ -1,11 +1,12 @@
-"""Actions of the main plugin: open the preferences, check, update, roll back."""
+"""Actions of the main plugin: open the preferences, order modules, check,
+update, roll back."""
 
 import bpy
-from bpy.props import StringProperty
+from bpy.props import EnumProperty, StringProperty
 
 from ..common.constants import ADDON_ID
 from ..common.prefs import get_preferences
-from . import updater
+from . import module_list, updater
 from .installer import schedule_install
 
 
@@ -28,6 +29,30 @@ class EET_OT_open_preferences(bpy.types.Operator):
         # Blender's own operator: opens the Preferences window on the Add-ons
         # page and expands the given add-on.
         bpy.ops.preferences.addon_show(module=ADDON_ID)
+        return {'FINISHED'}
+
+
+class EET_OT_move_module(bpy.types.Operator):
+    """Move this module in the custom order"""
+
+    bl_idname = "eet.move_module"
+    bl_label = "Move Module"
+    bl_options = {'INTERNAL'}  # Hidden from search, it needs a module to move.
+
+    module_id: StringProperty(options={'HIDDEN'})
+    direction: EnumProperty(
+        items=(('UP', "Up", ""), ('DOWN', "Down", "")),
+        options={'HIDDEN'},
+    )
+
+    def execute(self, context):
+        preferences = get_preferences()
+        if preferences is None:
+            return {'CANCELLED'}
+        module_list.move(preferences, self.module_id, self.direction)
+        # Blender only notices changes made by hand. This tells it to save the
+        # preferences on exit.
+        context.preferences.is_dirty = True
         return {'FINISHED'}
 
 

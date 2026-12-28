@@ -13,7 +13,9 @@ import addon_utils
 import bpy
 
 from ..common.constants import ADDON_ID, MANIFEST_ID, MANIFEST_NAME, MANIFEST_PATH, SHORT_NAME, VERSION
+from ..common.extensions import run_operator
 from ..common.prefs import get_preferences
+from ..common.ui import show_popup
 from . import repository
 from .builds import is_intact, read_installed_version
 
@@ -44,7 +46,7 @@ def _install_zip(build):
         _show_error(f"{build.path.name} is missing, damaged or has changed. Check for updates again.")
         return
 
-    details = _run(
+    details = run_operator(
         bpy.ops.extensions.package_install_files,
         filepath=str(build.path),
         repo=INSTALLED_IN,
@@ -63,11 +65,11 @@ def _install_release(build):
 
     # Refresh the list first. Its download link only works while that release
     # is the latest one, and a newer one may have come out since the check.
-    details = _run(bpy.ops.extensions.repo_sync, repo_directory=directory)
+    details = run_operator(bpy.ops.extensions.repo_sync, repo_directory=directory)
     build = repository.read_release(entry) or build
 
     if module == INSTALLED_IN:
-        details = _run(
+        details = run_operator(
             bpy.ops.extensions.package_install,
             repo_directory=directory,
             pkg_id=MANIFEST_ID,
@@ -88,7 +90,7 @@ def _move_to_repository(directory, module, build):
     new_id = f"bl_ext.{module}.{MANIFEST_ID}"
 
     # 1. Put the new copy on disk, still turned off.
-    details = _run(
+    details = run_operator(
         bpy.ops.extensions.package_install,
         repo_directory=directory,
         pkg_id=MANIFEST_ID,
@@ -111,7 +113,7 @@ def _move_to_repository(directory, module, build):
     _write_settings(bpy.context.preferences.addons[new_id].preferences, settings)
     for old in bpy.context.preferences.extensions.repos:
         if old.module == INSTALLED_IN:
-            _run(bpy.ops.extensions.package_uninstall, repo_directory=old.directory, pkg_id=MANIFEST_ID)
+            run_operator(bpy.ops.extensions.package_uninstall, repo_directory=old.directory, pkg_id=MANIFEST_ID)
             break
 
 
@@ -121,15 +123,19 @@ def _move_to_repository(directory, module, build):
 def _read_settings(group):
     """Copy settings into a dictionary, with one inside it for each module.
 
-    Handles single values and groups. A CollectionProperty, which is a list of
-    groups, would need code of its own here.
+    A PointerProperty is a group of settings, and a CollectionProperty is a list
+    of groups. Both are read by calling this function again for each group.
     """
     settings = {}
     for prop in group.bl_rna.properties:
         if not prop.is_runtime:
             continue  # Built into Blender, not declared by EET.
         value = getattr(group, prop.identifier)
-        settings[prop.identifier] = _read_settings(value) if prop.type == 'POINTER' else value
+        if prop.type == 'POINTER':
+            value = _read_settings(value)
+        elif prop.type == 'COLLECTION':
+            value = [_read_settings(item) for item in value]
+        settings[prop.identifier] = value
     return settings
 
 
@@ -140,6 +146,11 @@ def _write_settings(group, settings):
             continue
         if isinstance(value, dict):
             _write_settings(getattr(group, name), value)
+        elif isinstance(value, list):
+            collection = getattr(group, name)
+            collection.clear()
+            for item in value:
+                _write_settings(collection.add(), item)
         else:
             # TypeError: the setting exists but no longer accepts this value.
             with contextlib.suppress(TypeError):
@@ -147,15 +158,6 @@ def _write_settings(group, settings):
 
 
 # --- Results ----------------------------------------------------------------
-
-
-def _run(operator, **arguments):
-    """Run a Blender operator and return its error message, or ""."""
-    try:
-        operator(**arguments)
-    except RuntimeError as error:  # Raised when the operator reports an error.
-        return str(error).strip()
-    return ""
 
 
 def _is_running():
@@ -186,11 +188,4 @@ def _show_error(*messages):
     lines = [line for message in messages for line in message.splitlines() if line]
     print(f"{SHORT_NAME}:", *lines, sep="\n    ")
 
-    def draw(self, context):
-        for line in lines:
-            self.layout.label(text=line)
-
-    # A timer has no window of its own, and a popup needs one.
-    window_manager = bpy.context.window_manager
-    with bpy.context.temp_override(window=window_manager.windows[0]):
-        window_manager.popup_menu(draw, title="EET update failed", icon='ERROR')
+    show_popup("EET update failed", lines, icon='ERROR')

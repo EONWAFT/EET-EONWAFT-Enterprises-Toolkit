@@ -4,10 +4,10 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 
 from ..common.constants import ADDON_ID, REPOSITORY_NAME, REPOSITORY_URL
-from ..modules import MODULES, export, utilities, uv_texture
-from . import module_manager, repository, updater
+from ..modules import MODULES, backup, export, utilities, uv_texture
+from . import module_list, module_manager, repository, updater
 from .installer import INSTALLED_IN
-from .operators import EET_OT_check_updates, EET_OT_rollback
+from .operators import EET_OT_check_updates, EET_OT_move_module, EET_OT_rollback
 from .update_ui import draw_update_status
 
 
@@ -54,6 +54,29 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         update=_on_update_source_changed,
     )
 
+    # How the Modules tab lists the modules. Blender keeps these when a new
+    # version of EET is installed, like all other settings here.
+    module_filter: EnumProperty(
+        name="Show",
+        items=(
+            ('ALL', "All", "Show all modules, enabled and disabled"),
+            ('ACTIVE', "Active", "Show only the modules that are enabled"),
+            ('INACTIVE', "Inactive", "Show only the modules that are disabled"),
+        ),
+        default='ALL',
+    )
+    module_sort: EnumProperty(
+        name="Sort",
+        items=(
+            ('CUSTOM', "Custom", "Use your own order, which you change with the arrows"),
+            ('ASCENDING', "A to Z", "Sort by name, from A to Z"),
+            ('DESCENDING', "Z to A", "Sort by name, from Z to A"),
+        ),
+        default='CUSTOM',
+    )
+    # The custom order, as MODULE_IDs separated by commas. See module_list.py.
+    module_order: StringProperty(options={'HIDDEN'})
+
     # Two properties per module: "enable_<MODULE_ID>" is the tickbox and
     # "<MODULE_ID>" holds the module's own settings.
     enable_utilities: BoolProperty(
@@ -79,6 +102,14 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         update=_on_module_toggled,
     )
     export: PointerProperty(type=export.SETTINGS_CLASS)
+
+    enable_backup: BoolProperty(
+        name=backup.LABEL,
+        description="Enable the Backup module",
+        default=True,
+        update=_on_module_toggled,
+    )
+    backup: PointerProperty(type=backup.SETTINGS_CLASS)
 
     def draw(self, context):
         """Blender calls this whenever the page needs drawing."""
@@ -146,16 +177,56 @@ class EET_AddonPreferences(bpy.types.AddonPreferences):
         row.label(text=found)
 
     def _draw_modules_tab(self, layout):
-        for module in MODULES:
+        self._draw_module_filter(layout)
+
+        modules = module_list.get_visible(self)
+        if not modules:
+            layout.label(text=f"No {self.module_filter.lower()} modules.")
+
+        for index, module in enumerate(modules):
             box = layout.box()
+            row = box.row()
             # The property's name is the module label, so this draws both the
             # tickbox and the module name.
-            box.prop(self, f"enable_{module.MODULE_ID}")
+            row.prop(self, f"enable_{module.MODULE_ID}")
+            if self.module_sort == 'CUSTOM':
+                arrows = row.row(align=True)
+                self._draw_arrow(arrows, module, 'UP', enabled=index > 0)
+                self._draw_arrow(arrows, module, 'DOWN', enabled=index < len(modules) - 1)
 
-            # Grey out the settings while the module is disabled.
-            column = box.column()
-            column.enabled = module_manager.is_enabled(module, self)
-            module.draw_settings(column, getattr(self, module.MODULE_ID))
+            # A disabled module has no registered buttons, so there is nothing
+            # to draw for it.
+            if module_manager.is_enabled(module, self):
+                module.draw_settings(box.column(), getattr(self, module.MODULE_ID))
+
+    def _draw_module_filter(self, layout):
+        """Draw the filter and sort buttons on one line."""
+        row = layout.row()
+        # Keeps each button as small as its text, also in a wide window.
+        row.alignment = 'LEFT'
+
+        # prop_enum() draws one choice of an EnumProperty as a button. The tooltip
+        # is the text written next to that choice at the top of this class.
+        row.label(text="Show:")
+        buttons = row.row(align=True)
+        buttons.prop_enum(self, "module_filter", 'ALL')
+        buttons.prop_enum(self, "module_filter", 'ACTIVE', text="", icon='CHECKBOX_HLT')
+        buttons.prop_enum(self, "module_filter", 'INACTIVE', text="", icon='CHECKBOX_DEHLT')
+
+        row.label(text="Sort by:")
+        buttons = row.row(align=True)
+        buttons.prop_enum(self, "module_sort", 'CUSTOM')
+        # Text, because Blender has an icon for A to Z but none for Z to A.
+        buttons.prop_enum(self, "module_sort", 'ASCENDING', text="AZ")
+        buttons.prop_enum(self, "module_sort", 'DESCENDING', text="ZA")
+
+    def _draw_arrow(self, layout, module, direction, enabled):
+        button_row = layout.row(align=True)
+        button_row.enabled = enabled
+        # The icons are called TRIA_UP and TRIA_DOWN.
+        button = button_row.operator(EET_OT_move_module.bl_idname, text="", icon=f"TRIA_{direction}")
+        button.module_id = module.MODULE_ID
+        button.direction = direction
 
     def _draw_hotkeys_tab(self, layout):
         layout.label(text="No hotkeys yet.")

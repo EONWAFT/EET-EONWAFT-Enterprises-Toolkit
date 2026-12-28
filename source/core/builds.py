@@ -6,23 +6,12 @@ import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
-import bpy
-
 from ..common.constants import MANIFEST_ID, MANIFEST_NAME, SHORT_NAME
+from ..common.versions import parse_version, supports_this_blender
 
 # What can go wrong when reading a zip: file missing, not a zip, damaged data,
 # password-protected, a required manifest entry missing, or a malformed value.
 _ZIP_ERRORS = (OSError, zipfile.BadZipFile, zlib.error, RuntimeError, KeyError, ValueError)
-
-
-def parse_version(text):
-    """Turn "0.0.10" into (0, 0, 10).
-
-    Python compares tuples number by number, so (0, 0, 10) > (0, 0, 9). As text,
-    "0.0.10" would come before "0.0.9". Raises ValueError for anything that is
-    not whole numbers separated by dots.
-    """
-    return tuple(int(part) for part in text.split("."))
 
 
 @dataclass(frozen=True)
@@ -55,10 +44,7 @@ class Build:
 
     def supports_this_blender(self):
         """Apply the same rule as Blender's installer: min <= running < max."""
-        running = bpy.app.version
-        if running < parse_version(self.blender_min):
-            return False
-        return not self.blender_max or running < parse_version(self.blender_max)
+        return supports_this_blender(self.blender_min, self.blender_max)
 
 
 def read_zip(path):

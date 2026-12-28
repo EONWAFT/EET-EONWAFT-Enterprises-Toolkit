@@ -14,9 +14,12 @@ from pathlib import Path
 import bpy
 
 from ..common.constants import SHORT_NAME, VERSION
+from ..common.extensions import index_time
 from ..common.prefs import get_preferences
+from ..common.ui import redraw
+from ..common.versions import parse_version
 from . import repository
-from .builds import Build, find_zips, parse_version
+from .builds import Build, find_zips
 
 
 @dataclass
@@ -57,7 +60,7 @@ def check_for_updates():
     else:
         _check_folder(preferences.update_folder)
 
-    _redraw()
+    redraw()
 
 
 # --- Local folder -----------------------------------------------------------
@@ -102,7 +105,7 @@ def _check_online():
         state.problem = "Online access is turned off in Blender"
     else:
         state.checked = False
-        _download.old_index_time = repository.index_time(entry)
+        _download.old_index_time = index_time(entry)
         timeout = bpy.context.preferences.system.network_timeout
         _download.gives_up_at = time.monotonic() + timeout + 5
         if not just_added:  # Adding it already made Blender start the download.
@@ -127,7 +130,7 @@ def _wait_for_download():
     """Timer: runs every half second until the release list is new, or time is up."""
     entry = repository.find()
     # Blender only replaces the file after a successful download.
-    downloaded = entry is not None and repository.index_time(entry) != _download.old_index_time
+    downloaded = entry is not None and index_time(entry) != _download.old_index_time
 
     if entry is not None and not downloaded and time.monotonic() < _download.gives_up_at:
         return 0.5  # Run again in half a second.
@@ -141,19 +144,11 @@ def _wait_for_download():
             state.update = release
     else:
         state.problem = "Could not get the release list"
-    _redraw()
+    redraw()
     return None  # Ends the timer.
 
 
-# --- Timers and drawing -----------------------------------------------------
-
-
-def _redraw():
-    """Ask Blender to redraw the editors that show the update status."""
-    for window in bpy.context.window_manager.windows:
-        for area in window.screen.areas:
-            if area.type in {'VIEW_3D', 'PREFERENCES'}:
-                area.tag_redraw()
+# --- Timers -----------------------------------------------------------------
 
 
 def _run_check():
